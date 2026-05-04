@@ -1,0 +1,426 @@
+### ============================================================
+###  Appointment Service — IntelliJ HTTP Client Test Suite
+###  Run with: JetBrains IntelliJ IDEA (built-in HTTP Client)
+###  Prerequisites: app running on http://localhost:8080
+###                 mvnw.cmd spring-boot:run
+### ============================================================
+
+### ─── Variables ──────────────────────────────────────────────
+### Edit BASE_URL or dates if needed; all else uses seeded IDs.
+
+# @no-redirect
+
+### ============================================================
+###  SECTION 0 — Health & Discovery
+### ============================================================
+
+### 0.1  Application health
+GET http://localhost:8080/actuator/health
+Accept: application/json
+
+###
+
+### 0.2  Interactive API documentation (open in browser)
+# http://localhost:8080/swagger-ui.html
+
+### 0.3  OpenAPI JSON spec (export for frontend teams)
+GET http://localhost:8080/api-docs
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 1 — Reference Data (Service Types)
+### ============================================================
+###  Seeded IDs:
+###    1 = Oil Change       30 min + 10 min buffer = 40 min block
+###    2 = Tyre Rotation    45 min + 10 min buffer = 55 min block
+###    3 = Brake Service    90 min + 15 min buffer = 105 min block
+###    4 = Full Service    180 min + 30 min buffer = 210 min block
+
+### 1.1  List all service types
+GET http://localhost:8080/api/service-types
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 2 — Reference Data (Dealerships)
+### ============================================================
+###  Seeded IDs:
+###    1 = Downtown AutoCare  — Bays A1/A2/A3 — Alice(all), Bob(oil/tyre), Carol(brake/full)
+###    2 = Northside Motors   — Bays B1/B2    — Dave(oil/tyre/brake), Eve(full/brake)
+
+### 2.1  List all dealerships
+GET http://localhost:8080/api/dealerships
+Accept: application/json
+
+###
+
+### 2.2  Get dealership 1 by ID
+GET http://localhost:8080/api/dealerships/1
+Accept: application/json
+
+###
+
+### 2.3  Get dealership 2 by ID
+GET http://localhost:8080/api/dealerships/2
+Accept: application/json
+
+###
+
+### 2.4  GET non-existent dealership → 404 Not Found
+GET http://localhost:8080/api/dealerships/999
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 3 — Availability Check
+### ============================================================
+###  Use desiredStart in ISO-8601: 2026-07-01T10:00:00
+###  NOTE: H2 restarts fresh each run, so dates just need to be
+###        future relative to "now" when the app is seeded.
+
+### 3.1  Check Oil Change availability at Downtown AutoCare (all free)
+###      Expect: available=true, availableBays=3, availableTechnicians=2
+GET http://localhost:8080/api/dealerships/1/availability?serviceTypeId=1&desiredStart=2026-07-01T10:00:00
+Accept: application/json
+
+###
+
+### 3.2  Check Brake Service availability at Downtown AutoCare
+###      Only Carol is qualified for Brake Service → availableTechnicians=2 (Alice + Carol)
+GET http://localhost:8080/api/dealerships/1/availability?serviceTypeId=3&desiredStart=2026-07-01T14:00:00
+Accept: application/json
+
+###
+
+### 3.3  Check Full Service availability at Northside Motors
+###      Only Eve is qualified → availableTechnicians=1
+GET http://localhost:8080/api/dealerships/2/availability?serviceTypeId=4&desiredStart=2026-07-01T09:00:00
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 4 — Book Appointments (Happy Path)
+### ============================================================
+###  Seeded Customers / Vehicles:
+###    Customer 1 = John Smith    → Vehicle 1 (ABC-1234), Vehicle 2 (DEF-5678)
+###    Customer 2 = Jane Doe      → Vehicle 3 (GHI-9012)
+###    Customer 3 = Carlos Ruiz   → Vehicle 4 (JKL-3456)
+
+### 4.1  Book Oil Change for John Smith — expects 201 Created
+###      First book always gets bay A1, technician Alice
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 1,
+  "vehicleId": 1,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-01T10:00:00"
+}
+
+###
+
+### 4.2  Book Tyre Rotation for Jane Doe (different slot, same dealership)
+###      Expects 201 Created with bay A1, technician Alice
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 2,
+  "vehicleId": 3,
+  "serviceTypeId": 2,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-01T14:00:00"
+}
+
+###
+
+### 4.3  Book Brake Service for Carlos Ruiz at Northside Motors
+###      Expects 201 Created — Dave handles brake
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 3,
+  "vehicleId": 4,
+  "serviceTypeId": 3,
+  "dealershipId": 2,
+  "desiredStartTime": "2026-07-02T09:00:00"
+}
+
+###
+
+### 4.4  Book Full Service for John Smith (second vehicle)
+###      Expects 201 Created at Northside Motors — Eve handles Full Service
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 1,
+  "vehicleId": 2,
+  "serviceTypeId": 4,
+  "dealershipId": 2,
+  "desiredStartTime": "2026-07-03T09:00:00"
+}
+
+###
+
+### ============================================================
+###  SECTION 5 — Retrieve & List Appointments
+### ============================================================
+
+### 5.1  Get appointment by ID (run AFTER 4.1)
+GET http://localhost:8080/api/appointments/1
+Accept: application/json
+
+###
+
+### 5.2  List ALL appointments
+GET http://localhost:8080/api/appointments
+Accept: application/json
+
+###
+
+### 5.3  List appointments by customer ID
+GET http://localhost:8080/api/appointments?customerId=1
+Accept: application/json
+
+###
+
+### 5.4  List confirmed appointments at dealership 1
+GET http://localhost:8080/api/appointments?dealershipId=1
+Accept: application/json
+
+###
+
+### 5.5  GET non-existent appointment → 404
+GET http://localhost:8080/api/appointments/9999
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 6 — Cancel an Appointment
+### ============================================================
+
+### 6.1  Cancel appointment #1 (run after 4.1)
+###      Expects 200 with status=CANCELLED
+DELETE http://localhost:8080/api/appointments/1/cancel
+Accept: application/json
+
+###
+
+### 6.2  Confirm availability restored after cancel
+###      availableBays should be back to 3 after 6.1
+GET http://localhost:8080/api/dealerships/1/availability?serviceTypeId=1&desiredStart=2026-07-01T10:00:00
+Accept: application/json
+
+###
+
+### 6.3  Cancel already-cancelled appointment → 400 Invalid Operation
+###      Run AFTER 6.1 (appointment #1 is already CANCELLED)
+DELETE http://localhost:8080/api/appointments/1/cancel
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 7 — Error Scenarios
+### ============================================================
+
+### 7.1  Validation error — empty body → 400 with fieldErrors
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{}
+
+###
+
+### 7.2  Validation error — past date → 400 (desiredStartTime must be @Future)
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 1,
+  "vehicleId": 1,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2020-01-01T10:00:00"
+}
+
+###
+
+### 7.3  Vehicle does not belong to customer → 400 Invalid Operation
+###      Vehicle 3 belongs to customer 2, not customer 1
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 1,
+  "vehicleId": 3,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-05T10:00:00"
+}
+
+###
+
+### 7.4  Non-existent customer → 404 Not Found
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 999,
+  "vehicleId": 1,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-05T10:00:00"
+}
+
+###
+
+### 7.5  Cancel non-existent appointment → 404 Not Found
+DELETE http://localhost:8080/api/appointments/9999/cancel
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 8 — No Availability (409) Scenarios
+### ============================================================
+###  Oil Change at dealership 1 — only Alice & Bob qualify.
+###  Once both are booked at the same slot, a 3rd attempt → 409.
+
+### 8.1  Booking #1 for the slot — Alice assigned (run in order)
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 1,
+  "vehicleId": 1,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-10T11:00:00"
+}
+
+###
+
+### 8.2  Booking #2 for the same slot — Bob assigned
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 2,
+  "vehicleId": 3,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-10T11:00:00"
+}
+
+###
+
+### 8.3  Booking #3 — no qualified technicians left → 409 Conflict
+###      Expected: {"status":409, "type":"/errors/no-availability"}
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 3,
+  "vehicleId": 4,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-10T11:00:00"
+}
+
+###
+
+### 8.4  Availability check reflects zero technicians available
+GET http://localhost:8080/api/dealerships/1/availability?serviceTypeId=1&desiredStart=2026-07-10T11:00:00
+Accept: application/json
+
+###
+
+### ============================================================
+###  SECTION 9 — Buffer Time Demonstration
+### ============================================================
+###  Oil Change (30 min service + 10 min buffer = 40 min block).
+###  Booking at 10:00 blocks the bay until 10:40.
+###  A new booking at 10:30 (within the buffer) should fail → 409.
+###  A new booking at 10:40 (after buffer) should succeed → 201.
+
+### 9.1  Book first Oil Change at 10:00 (blocks until 10:40)
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 1,
+  "vehicleId": 1,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-15T10:00:00"
+}
+
+###
+
+### 9.2  Attempt to book at 10:30 — inside buffer window → 409
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 2,
+  "vehicleId": 3,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-15T10:30:00"
+}
+
+###
+
+### 9.3  Book at 10:40 — exactly after buffer expires → 201 Created
+POST http://localhost:8080/api/appointments
+Content-Type: application/json
+
+{
+  "customerId": 2,
+  "vehicleId": 3,
+  "serviceTypeId": 1,
+  "dealershipId": 1,
+  "desiredStartTime": "2026-07-15T10:40:00"
+}
+
+###
+
+### ============================================================
+###  SECTION 10 — Actuator / Observability
+### ============================================================
+
+### 10.1  Detailed health check (includes db, diskSpace)
+GET http://localhost:8080/actuator/health
+Accept: application/json
+
+###
+
+### 10.2  HTTP request metrics (latency, status codes per endpoint)
+GET http://localhost:8080/actuator/metrics/http.server.requests
+Accept: application/json
+
+###
+
+### 10.3  JVM memory usage
+GET http://localhost:8080/actuator/metrics/jvm.memory.used
+Accept: application/json
+
+###
+
+### 10.4  Application info
+GET http://localhost:8080/actuator/info
+Accept: application/json
+
+###
+
